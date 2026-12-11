@@ -138,6 +138,7 @@ resource "aws_lambda_function" "get_fitbit_api" {
   function_name = "fitbit-lambda-docker"
   role          = aws_iam_role.lambda_execution_role.arn
   package_type  = "Image"
+  architectures = ["arm64"] # 実環境に合わせる (未指定だと x86_64 に戻され起動不能になる)
 
   # ECR にプッシュしたイメージを指定
   image_uri = "${aws_ecr_repository.lambda_repo.repository_url}:latest"

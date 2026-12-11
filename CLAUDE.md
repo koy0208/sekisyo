@@ -1,6 +1,6 @@
 # Sekisyo - Personal Health Data Dashboard
 
-Fitbit/Google Drive のデータを AWS Lambda で ETL し、S3 (Parquet) に保存、mart_builder Lambda (DuckDB) で集計済み JSON マートを生成して Next.js ダッシュボードで可視化するプロジェクト。Athena/Glue はアドホック分析用に残す(表示パスでは使わない)。
+Fitbit (Google Health API)/Google Drive のデータを AWS Lambda で ETL し、S3 (Parquet) に保存、mart_builder Lambda (DuckDB) で集計済み JSON マートを生成して Next.js ダッシュボードで可視化するプロジェクト。Athena/Glue はアドホック分析用に残す(表示パスでは使わない)。
 
 ## Project Structure
 
@@ -8,7 +8,7 @@ Fitbit/Google Drive のデータを AWS Lambda で ETL し、S3 (Parquet) に保
 sekisyo/
 ├── frontend/          # Next.js 15 ダッシュボード (TypeScript, Cloudflare Pages)
 ├── etl/               # Python Lambda ETL
-│   ├── fitbit_to_s3/        # Fitbit API → S3 (毎日 3:00 JST)
+│   ├── fitbit_to_s3/        # Google Health API (旧 Fitbit Web API) → S3 (毎日 3:00 JST)
 │   ├── gdrive_to_s3/        # Google Drive → S3 (毎週月曜 4:00 JST)
 │   ├── timeline_to_parquet/ # タイムライン JSON → Parquet (S3 Put で起動)
 │   └── mart_builder/        # S3 生データ → marts/*.json (毎日 3:45 / 月曜 4:30 JST)
@@ -56,7 +56,7 @@ terraform init && terraform plan && terraform apply
 
 ## Data Flow
 
-Fitbit API / Google Drive → Lambda ETL → S3 data/ (Parquet/CSV) → mart_builder Lambda (DuckDB) → S3 marts/*.json → Next.js (lib/marts.ts) → Recharts
+Google Health API (Fitbit) / Google Drive → Lambda ETL → S3 data/ (Parquet/CSV) → mart_builder Lambda (DuckDB) → S3 marts/*.json → Next.js (lib/marts.ts) → Recharts
 
 ## Key Files
 
@@ -64,7 +64,8 @@ Fitbit API / Google Drive → Lambda ETL → S3 data/ (Parquet/CSV) → mart_bui
 - `frontend/src/lib/marts.ts` - マート読み取り層 (S3 GetObject + キャッシュ)
 - `frontend/src/lib/mart-types.ts` - マートの型定義 (mart_builder と手動同期)
 - `etl/mart_builder/lambda_function.py` - マートビルダー (集計 SQL の一元管理)
-- `etl/fitbit_to_s3/lambda_function.py` - Fitbit ETL
+- `etl/fitbit_to_s3/lambda_function.py` - Fitbit ETL (Google Health API v4。旧 Fitbit Web API は 2026-10-30 廃止)
+- `etl/fitbit_to_s3/google_health_auth.py` - Google Health API のリフレッシュトークン取得 (ローカル実行用)
 - `etl/gdrive_to_s3/lambda_function.py` - Google Drive ETL
 
 ## Communication
