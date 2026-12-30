@@ -13,12 +13,15 @@ Google Health API のリフレッシュトークンを取得するローカル�
 使い方:
   python etl/fitbit_to_s3/google_health_auth.py ~/Downloads/client_secret_xxx.json
 
-表示された URL をブラウザで開いて許可 → リダイレクト先 (https://www.google.com/?code=...) の
+表示された URL をブラウザで開いて許可 → リダイレクト先 (https://www.google.com/?state=...&code=...) の
 URL をまるごと貼り付けると、Secrets Manager (prod/dashboard/fitbit) に追加すべき JSON が表示される。
 このスクリプトは Secrets Manager へは書き込まない。
 """
 
+import base64
+import hashlib
 import json
+import secrets
 import sys
 from urllib.parse import parse_qs, urlencode, urlparse
 
@@ -34,6 +37,28 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 IDENTITY_URL = "https://health.googleapis.com/v4/users/me/identity"
 
 
+def make_pkce_pair():
+    """PKCE の code_verifier と、その S256 ハッシュである code_challenge を作る"""
+    verifier = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
+def extract_code(pasted_url, expected_state):
+    """リダイレクト先 URL の state を検証し、認可コードを取り出す"""
+    params = parse_qs(urlparse(pasted_url).query)
+    # 値は端末に貼られた URL 由来なので、比較は bytes で行う (非 ASCII でも例外にしない)
+    state = params.get("state", [""])[0]
+    if not secrets.compare_digest(state.encode(), expected_state.encode()):
+        sys.exit("state が一致しません。今回表示した URL から許可し、リダイレクト先の URL をまるごと貼り付けてください。")
+    if "error" in params:
+        sys.exit(f"認可に失敗しました: {params['error'][0]}")
+    if "code" not in params:
+        sys.exit("URL に code が含まれていません。リダイレクト先の URL をまるごと貼り付けてください。")
+    return params["code"][0]
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -46,6 +71,9 @@ def main():
     client_secret = conf["client_secret"]
     redirect_uri = conf.get("redirect_uris", ["https://www.google.com"])[0]
 
+    code_verifier, code_challenge = make_pkce_pair()
+    state = secrets.token_urlsafe(32)
+
     url = f"{AUTH_URL}?" + urlencode(
         {
             "client_id": client_id,
@@ -54,17 +82,21 @@ def main():
             "scope": " ".join(SCOPES),
             "access_type": "offline",  # リフレッシュトークンを発行させる
             "prompt": "consent",  # 再認可時も確実にリフレッシュトークンを返させる
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
         }
     )
     print("\n1. 次の URL をブラウザで開いて、すべての権限を許可してください:\n")
     print(url)
-    pasted = input("\n2. リダイレクト先の URL (または code の値) を貼り付けてください:\n> ").strip()
-    code = parse_qs(urlparse(pasted).query).get("code", [pasted])[0]
+    pasted = input("\n2. リダイレクト先の URL をまるごと貼り付けてください:\n> ").strip()
+    code = extract_code(pasted, state)
 
     resp = requests.post(
         TOKEN_URL,
         data={
             "code": code,
+            "code_verifier": code_verifier,
             "client_id": client_id,
             "client_secret": client_secret,
             "redirect_uri": redirect_uri,
